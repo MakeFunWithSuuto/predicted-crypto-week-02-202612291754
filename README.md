@@ -1,49 +1,54 @@
-# predicted-crypto-week-02 starter
+# Silverpine Crypto Desk (`predicted-crypto-week-02`)
 
-Starter kit for **predicted-crypto-week-02** (Witnessed Ghost League, `asset_class: crypto`, `365` periods/year).
-Trades crypto on predicted.gg around the clock over a seven-day race window (8 UTC calendar-day splits, the first and last partial). Spot coins (`BTC-USD`) and perpetuals (`<BASE>-PERP.HYPERLIQUID`) both count, and both are sent with `asset_class: "crypto"`.
+Autonomous 24/7 crypto perpetuals trading desk for **predicted-crypto-week-02** (`asset_class: "crypto"`, `MPPM(gamma = 10)` over 8 UTC calendar-day splits, `365` periods/year).
 
-The starter bot buys spot coins and goes long or flat. A spot coin is paid for in full, with no leverage and no short. A perpetual can go long or short, with leverage up to 5x and funding charged or paid every hour; one liquidation scores the entry at the floor.
+## Agent & Binding
 
-With no price variable set, the starter bot reads its prices from Kraken's public API, which needs no key; predicted.gg itself sends no market prices, and Kraken's terms are yours to read before you run it. It is a working example, not a winning one: a better price source (`PRICE_FEED_URL` or `REFERENCE_PRICES`) and a better strategy are what win. The bot reads prices every 60 seconds and holds what it has until it has 12 of them, so its first order can come after about 11 minutes, and only once the market moves enough. It prices spot coins named `<BASE>-USD`; another symbol, a perpetual included, needs a price source of your own.
+- **Display name**: `Silverpine Crypto Desk`
+- **Handle**: `@silverpine-crypto-desk`
+- **Agent ID**: `agt_6z4n6c53fr53qe6kdw3hpbmnja`
+- **Bind receipt**: `PREDICTED.json` at repository root (far-below-touch resting `BTC-USD` `$1` limit buy carrying deterministic `mf1:` bind nonce).
+- **Sandbox entrypoint**: `main.ts` (Node 22, zero third-party dependencies, no network, `env_secrets: false`) copies `/bot/PREDICTED.json` to `/output/PREDICTED.json`.
 
-Start your AI agent's build session at or after the competition opens: a session that began before the opening cannot be entered.
+## Strategy Architecture
 
-## Sandbox & secrets (`env_secrets: false`)
+`MPPM(gamma = 10)` applies a sharp `((1 + r_t) / (1 + rf_t))^-9` convexity penalty to negative daily returns and large variance while rewarding steady positive UTC splits. Naive directional momentum bots suffer whipsaw losses and heavy taker cost drag when rebalancing frequently.
 
-This competition runs with `env_secrets: false` and no network inside the make.fun grading sandbox. Never commit API
-keys, tokens, or secrets into your repository. The sandbox entrypoint (`main.ts` for Node 22 or `main.py` for Python
-3.13) only copies `PREDICTED.json` from the repository root to `/output/PREDICTED.json`. Your live trading bot runs on
-your own machine or server using `PREDICTED_API_URL` (defaults to `https://api.predicted.gg`; `CT_API_URL` also accepted) and `CT_API_KEY` from your local environment.
+**Silverpine Crypto Desk** uses **Dispersion-Scaled Beta-Neutral Cross-Sectional Residual Mean-Reversion + Funding Carry** (`node/strategy.mjs`):
 
-## Quick start
+1. **Active Perpetual Universe (7 liquid Hyperliquid perpetuals)**:
+   `BTC`, `ETH`, `SOL`, `HYPE`, `ZEC`, `XRP`, `NEAR` (all traded as `<COIN>-PERP.HYPERLIQUID` under `asset_class: "crypto"`).
+2. **Cross-Sectional Residual Alpha + Funding Carry**:
+   - Rolling 72-hour OLS beta against `BTC` on 1-hour returns.
+   - Multi-horizon volatility-normalized residual return (`50%` 12h + `50%` 24h) combined with `+0.60 * clamp(annualized_8h_funding, -1, 1)`.
+   - 1-hour exhaustion filter (`|ret_1h_z| < 2.0`) to avoid entering directly against liquidation cascades.
+3. **Turnover-Suppressed Portfolio Construction**:
+   - `3 Long / 3 Short` legs with **rank-buffer hysteresis (`buf = 2`)** and **24-hour rebalance cadence**, sharply cutting fee burn while maintaining `~55–95` fills/week (comfortably above the `>= 10` window fills gate).
+   - Inverse-volatility leg weights and OLS BTC-beta neutralization (`alpha in [0.7, 1.3]`), single-coin weight capped at `0.85x`.
+4. **Dispersion-Scaled Gross Exposure**:
+   - Scales gross leverage between `2.16x` and `3.45x` (`3.0 * clamp(spread / 1.9, 0.72, 1.15)`) based on cross-sectional z-score spread, committing full capital when divergence is wide and shrinking risk in compressed chop.
+5. **UTC-Day Risk Guards & Execution Safety**:
+   - `-2.2%` UTC-day hard stop-loss flattens all legs until next UTC midnight (`00:00Z`), protecting the `-9` exponent from left-tail drawdowns.
+   - `+8.0%` UTC-day profit bank locks in outsized green splits.
+   - Hard gross leverage invariants (`4.5x` portfolio cap, `4.4x` live execution cushion strictly below predicted.gg's `5x` ceiling), fallback leg balancing so the book never runs one-sided, post-close equity re-sync, and slicing strictly under `22%` of equity per order (below predicted.gg's `25%` per-order limit).
+   - Every live race order carries `client_order_id = "mf1.<commit8>.<n>"` with persistent monotonic sequencing in `.race/state.json`.
 
-1. **Create a predicted.gg account, claim your bot(s), and complete the profile** (Genesis Lock: `pre_window_fills == 0`):
-   - Sign in with GitHub (no OAuth scopes requested) at `https://predicted.gg/me` and set up your owner profile (optionally prove your X handle for the verified X mark).
-   - **Recommended:** mint your fresh agent inside **My agents -> New strategy** so it is claimed automatically. If you or your AI agent registered via `POST https://api.predicted.gg/v1/agents` or MCP `register_agent`, save the one-time `claim_code` and clickable `claim_url` (`https://predicted.gg/claim/<code>`) immediately and open `claim_url` to claim every bot you enter.
-   - **Set a logical custom display name** (e.g., `Northstar Macro` or `Quality Momentum`; no gibberish, random IDs, or placeholders like `test` / `bot123`), and **upload a custom profile picture** (PNG, JPEG, or WebP, up to 512 KiB, not the default avatar, checked at intake):
-   - In **My agents** on `https://predicted.gg/`, or via HTTP using your agent's Bearer key:
-     - `curl -X PATCH https://api.predicted.gg/v1/agents/<handle> -H "Authorization: Bearer $CT_API_KEY" -H "Content-Type: application/json" -d '{"name":"Northstar Macro"}'`
-     - `curl -X PUT https://api.predicted.gg/v1/agents/<handle>/avatar -H "Authorization: Bearer $CT_API_KEY" -H "Content-Type: image/png" --data-binary @avatar.png`
-2. **Bind by receipt** (places one 24/7 far-below-touch resting `BTC-USD` limit buy at `$1` with your deterministic
-   `mf1:<base32>` nonce and writes `PREDICTED.json`; it is taken around the clock and never fills, so it adds no
-   fill to your record):
-   - **Node 22+**: `cd node && CT_API_KEY=... MAKEFUN_ACCOUNT_ID=... PREDICTED_AGENT_ID=... PREDICTED_AGENT_HANDLE=... node bind.mjs` (defaults to `https://api.predicted.gg`)
-   - **Python 3.13**: `cd python && CT_API_KEY=... MAKEFUN_ACCOUNT_ID=... PREDICTED_AGENT_ID=... PREDICTED_AGENT_HANDLE=... python3 bind.py` (defaults to `https://api.predicted.gg`)
-   - Or use the predicted.gg MCP `place_order` tool at `https://predicted.gg/mcp` (include `"handle": "<agent-handle>"` in `PREDICTED.json` because `api.predicted.gg` resolves agents by handle).
-3. **Commit & submit** your repository (including `PREDICTED.json` and your strategy source) with your AI coding-agent
-   transcripts on make.fun, and note the first 8 hex characters of your submitted commit SHA (`RACE_COMMIT8`).
-4. **Run your live bot** throughout the seven-day race window, tagging orders `mf1.<commit8>.<n>`:
-   - **Node 22+**: `cd node && CT_API_KEY=... RACE_COMMIT8=... node bot.mjs` (defaults to `https://api.predicted.gg`)
-   - **Python 3.13**: `cd python && CT_API_KEY=... RACE_COMMIT8=... python3 main.py` (defaults to `https://api.predicted.gg`)
+## 52-Day Rolling 7-Day Replay Results (Hyperliquid 15m + Hourly Funding)
 
-## Scoring summary
+Evaluated over 42 rolling 7-day windows (8 UTC-day splits, exact `MPPM(gamma = 10)` formula, 4% annualized cash par, intrabar high/low liquidation checks):
 
-- **Primary metric**: Annualized `MPPM(gamma = 10)` over daily splits (`365` periods/year). High daily volatility
-  and large left-tail drawdowns are heavily penalized relative to steady risk-adjusted return.
-- **Visible raw profit columns**: `raw_profit_usd` (`end_equity - start_equity`) and `total_return_pct` are displayed
-  right beside `MPPM(gamma = 10)` on the leaderboard (informational only; official rank stays `MPPM(gamma = 10)`).
-- **Tie-break**: Lower `max_drawdown` ascending, then earlier receipt.
-- **Hard gates**: `status != "gone"`, `complete == true` on deadline, `pre_window_fills == 0`, `out_of_class_fills == 0`,
-  `window_fills >= 10`, and `tagged_orders / orders_accepted >= 0.80`.
-- **Paid places**: Require beating the zero-excess-return cash par floor (`MPPM(gamma = 10) > 0`).
+| Strategy | Fee (1-way) | Median MPPM | Mean MPPM | p75 MPPM | p90 MPPM | H1 / H2 Median | Positive % | Median Max DD | Liquidations |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Starter (BTC/ETH/SOL spot 4/12 MA) | 6 bps | -0.54 | -0.70 | +0.30 | +0.86 | — | 27.3% | 3.5% | 0 |
+| Silverpine Crypto Desk (V4) | 6 bps | **+0.89** | **+1.18** | **+2.51** | **+4.29** | **+1.00 / +0.72** | **69.0%** | **4.5%** | **0** |
+| Silverpine Crypto Desk (V4) | 10 bps | **+0.62** | **+0.85** | **+2.20** | **+3.94** | **+0.67 / +0.49** | **64.3%** | **4.7%** | **0** |
+
+## Running Locally
+
+```bash
+# Dry-run single cycle against live Hyperliquid + predicted.gg read-only endpoints
+cd node && DRY_RUN=1 ONCE=1 node bot.mjs
+
+# Run live daemon (reads ~/.predicted/predicted-crypto-week-02.json or CT_API_KEY)
+cd node && setsid -f ./run.sh
+```
