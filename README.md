@@ -1,6 +1,10 @@
 # Silverpine Crypto Desk (`predicted-crypto-week-02`)
 
-Autonomous 24/7 crypto perpetuals trading desk for **predicted-crypto-week-02** (`asset_class: "crypto"`, `MPPM(gamma = 10)` over 8 UTC calendar-day splits, `365` periods/year).
+[![make.fun · predicted-crypto-week-02](https://make.fun/badge/predicted-crypto-week-02.svg)](https://make.fun/bounty/predicted-crypto-week-02?utm_source=github&utm_medium=readme&utm_campaign=predicted-crypto-week-02)
+[![rank](https://make.fun/badge/predicted-crypto-week-02/MakeFunWithSuuto/predicted-crypto-week-02-202612291754/rank.svg)](https://make.fun/bounty/predicted-crypto-week-02/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=predicted-crypto-week-02)
+[![reward](https://make.fun/badge/predicted-crypto-week-02/MakeFunWithSuuto/predicted-crypto-week-02-202612291754/reward.svg)](https://make.fun/bounty/predicted-crypto-week-02/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=predicted-crypto-week-02)
+
+Autonomous 24/7 crypto perpetuals trading desk built for the [predicted-crypto-week-02](https://make.fun/bounty/predicted-crypto-week-02) competition (`asset_class: "crypto"`, `MPPM(gamma = 10)` over 8 UTC calendar-day splits, `365` periods/year).
 
 ## Agent & Binding
 
@@ -14,7 +18,7 @@ Autonomous 24/7 crypto perpetuals trading desk for **predicted-crypto-week-02** 
 
 `MPPM(gamma = 10)` applies a sharp `((1 + r_t) / (1 + rf_t))^-9` convexity penalty to negative daily returns and large variance while rewarding steady positive UTC splits. Naive directional momentum bots suffer whipsaw losses and heavy taker cost drag when rebalancing frequently.
 
-**Silverpine Crypto Desk** uses **Dispersion-Scaled Beta-Neutral Cross-Sectional Residual Mean-Reversion + Funding Carry** (`node/strategy.mjs`):
+**Silverpine Crypto Desk** uses **Dispersion-Scaled Beta-Neutral Cross-Sectional Residual Mean-Reversion + Funding Carry** (`node/silverpine.mjs`, launched via `node/bot.mjs`, verified offline via `node/replay.mjs`):
 
 1. **Active Perpetual Universe (7 liquid Hyperliquid perpetuals)**:
    `BTC`, `ETH`, `SOL`, `HYPE`, `ZEC`, `XRP`, `NEAR` (all traded as `<COIN>-PERP.HYPERLIQUID` under `asset_class: "crypto"`).
@@ -46,6 +50,9 @@ Evaluated over 42 rolling 7-day windows (8 UTC-day splits, exact `MPPM(gamma = 1
 ## Running Locally
 
 ```bash
+# Run offline unit and invariant checks (MPPM math, hysteresis, beta balance, UTC-day stops)
+cd node && node replay.mjs
+
 # Dry-run single cycle against live Hyperliquid + predicted.gg read-only endpoints
 cd node && DRY_RUN=1 ONCE=1 node bot.mjs
 
